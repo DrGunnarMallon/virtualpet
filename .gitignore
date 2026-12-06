@@ -1,5 +1,6 @@
 # Build output (recreate with .\build.ps1)
 DesktopCat.exe
+dist/
 *.pdb
 bin/
 obj/

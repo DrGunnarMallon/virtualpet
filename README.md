@@ -1,9 +1,13 @@
 # Desktop Cats
 
+![Desktop Cats](branding/logo-wordmark.png)
+
+By **DeafC4t** (Gunnar Mallon) · [codewithgunnar.com](https://codewithgunnar.com)
+
 Little cats that live on your Windows 10 desktop. It comes with **Snow** (a fluffy white cat) and **Maple** (a brown tabby).
 You can add your own cats by dropping sprite sheets into a folder.
 
-Run **`DesktopCat.exe`**. It needs nothing else installed (it uses .NET Framework 4.8, which comes with Windows 10).
+Install with **`DesktopCats-Setup-<version>.exe`** (see [docs/INSTALL-WINDOWS.md](docs/INSTALL-WINDOWS.md)), or just run **`DesktopCat.exe`**. It needs nothing else installed (it uses .NET Framework 4.8, which comes with Windows 10).
 
 ## The cats folder
 On first start the app creates a **`Cats`** folder next to `DesktopCat.exe` (or `%APPDATA%\DesktopCat\Cats` if that location isn't writable) and puts the built-in cats in it.
@@ -101,6 +105,18 @@ Size, energy and the toggles apply to all cats. Settings are saved to `%APPDATA%
 ```
 Everything in `assets/defaults/` is embedded and written to the cats folder on first run.
 
+## Releasing (Windows installer)
+1. Install [Inno Setup 6](https://jrsoftware.org/isdl.php) once (`winget install JRSoftware.InnoSetup`).
+2. Bump the version in `src/AssemblyInfo.cs` (`AssemblyVersion`, `AssemblyFileVersion`, `AssemblyInformationalVersion`).
+3. Run `.uild.ps1 -Installer`. Output: `dist\DesktopCats-Setup-<version>.exe`.
+4. (Recommended) Code-sign `DesktopCat.exe` and the setup file. See the `SignTool` lines in `installer/DesktopCats.iss`.
+
+The installer (`installer/DesktopCats.iss`) installs per user by default (no admin prompt, into `%LOCALAPPDATA%\Programs\Desktop Cats`), or for all users if chosen. It offers *Start with Windows* (the same Run-key entry the app's own setting uses) and a desktop shortcut. It closes a running copy first and checks for .NET Framework 4.8. The uninstaller removes the start-up entry and asks whether to delete the user's cats folder and settings.
+Never change its `AppId`.
+
+Branding: `branding/logo.svg` is the master logo. `python tools/render_branding.py` (needs Pillow, plus Chrome or Edge) regenerates the PNGs, the wordmark, `assets/cat.ico` and the installer wizard images.
+Legal texts are in `legal/` (EULA and privacy notice, still drafts with placeholders).
+
 Developer aids:
 - `DesktopCat.exe --report <file>` writes how every sheet in the cats folder was read: grid, frames per row, and for interaction sheets who is where, poses and chase direction.
 - `--demo` cycles through every interaction plus eating and scratching.
@@ -110,6 +126,8 @@ Developer aids:
 - `--snapshot <folder>` saves the cat windows' own pixels (not the screen) as PNGs, plus a log of what each cat does.
 
 ## Layout
+- `src/AssemblyInfo.cs`: version, publisher, copyright
+- `src/AboutForm.cs`: About window
 - `src/Program.cs`: entry point, DPI awareness, single instance, `--report`
 - `src/CatApp.cs`: tray icon, shared menu, which cats are on screen, reloading the cats folder
 - `src/Library.cs`: the cats folder: cats, interaction sheets and their analysis

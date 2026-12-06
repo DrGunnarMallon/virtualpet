@@ -229,6 +229,19 @@ namespace DesktopCat
             NotifyChanged();
         }
 
+        AboutForm aboutForm;
+
+        public void ShowAbout()
+        {
+            if (aboutForm == null || aboutForm.IsDisposed)
+            {
+                aboutForm = new AboutForm(Dpi);
+                aboutForm.FormClosed += (s, e) => aboutForm = null;
+                aboutForm.Show();
+            }
+            else aboutForm.Activate();
+        }
+
         public void ShowSettings()
         {
             if (settingsForm == null || settingsForm.IsDisposed)
@@ -429,6 +442,7 @@ namespace DesktopCat
             {
                 if (Hidden) ShowNow(); else hideUntil = Now + 15 * 60;
             });
+            m.Items.Add("About Desktop Cats…", null, (s, e) => Later(ShowAbout));
             m.Items.Add("Exit", null, (s, e) => Later(Exit));
         }
 

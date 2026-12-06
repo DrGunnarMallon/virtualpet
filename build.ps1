@@ -1,5 +1,8 @@
 # Builds DesktopCat.exe (targets .NET Framework 4.8, which ships with Windows 10).
 # Needs either the .NET SDK (uses its Roslyn compiler) or Visual Studio / Build Tools.
+#   .\build.ps1              builds DesktopCat.exe
+#   .\build.ps1 -Installer   also builds the Windows installer (dist\DesktopCats-Setup-<version>.exe); needs Inno Setup 6
+param([switch]$Installer)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $out  = Join-Path $root 'DesktopCat.exe'
@@ -30,8 +33,21 @@ $cscArgs = @(
 # the built-in cats (copied into the Cats folder on first run):
 #   assets\defaults\<file> -> DesktopCat.defaults.<file, spaces as _>
 $cscArgs += Get-ChildItem "$root\assets\defaults\*" -File | ForEach-Object { "/resource:$($_.FullName),DesktopCat.defaults.$($_.Name.Replace(' ', '_'))" }
+$cscArgs += "/resource:$root\branding\logo-256.png,DesktopCat.logo.png"   # About window
 $cscArgs += Get-ChildItem "$root\src\*.cs" | ForEach-Object { $_.FullName }
 
 if ($cscDll) { & dotnet $cscDll.FullName @cscArgs } else { & $cscExe.FullName @cscArgs }
 if ($LASTEXITCODE -ne 0) { throw "Build failed." }
 Write-Host "Built $out"
+
+if ($Installer) {
+    $version = [regex]::Match((Get-Content "$root\src\AssemblyInfo.cs" -Raw), 'AssemblyInformationalVersion\("([^"]+)"\)').Groups[1].Value
+    $iscc = @("${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe",
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $iscc) { $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source }
+    if (-not $iscc) { throw "Inno Setup 6 not found. Install it from https://jrsoftware.org/isdl.php (or: winget install JRSoftware.InnoSetup) and run again." }
+    & $iscc "/DAppVersion=$version" "$root\installer\DesktopCats.iss"
+    if ($LASTEXITCODE -ne 0) { throw "Installer build failed." }
+    Write-Host "Built $root\dist\DesktopCats-Setup-$version.exe"
+}

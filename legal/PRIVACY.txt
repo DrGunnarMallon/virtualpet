@@ -1,0 +1,36 @@
+DESKTOP CATS - PRIVACY NOTICE
+=============================
+
+Last updated: 06 December 2026
+
+Who we are
+  Desktop Cats is made by Gunnar Mallon, trading as DeafC4t,
+  Bankastraat, Groningen. Contact: hello@gunnarmallon.com
+  https://codewithgunnar.com
+
+The short version
+  Desktop Cats does not collect, store, share or sell any personal data.
+  It has no accounts, no analytics, no ads, no telemetry and no crash
+  reporting, and it never connects to the internet.
+
+What stays on your computer
+  - Your settings, in %APPDATA%\DesktopCat\settings.ini
+  - Your cats folder (the sprite sheets you add)
+  - If you turn on "Start with Windows", an entry in your user account's
+    Windows start-up list (HKCU\Software\Microsoft\Windows\CurrentVersion\Run)
+
+  To let the cats walk on windows and hide during fullscreen apps, the app
+  looks at the position, size and type of open windows while it runs. It does
+  not read their titles or contents, and nothing is saved or sent anywhere.
+
+  Uninstalling removes the program and the start-up entry, and offers to delete
+  your settings and cats folder.
+
+Website
+  This notice covers the Desktop Cats app only. Our website has its own
+  privacy policy at codewithgunnar.com.
+
+Your rights
+  Because the app processes no personal data, there is nothing for us to
+  access, correct or delete. If you have any questions, contact us at
+  hello@gunnarmallon.com.

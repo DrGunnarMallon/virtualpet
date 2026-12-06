@@ -1,0 +1,63 @@
+DESKTOP CATS - END USER LICENSE AGREEMENT
+=========================================
+
+Version 1.0, 06 December 2026
+
+This agreement is between you and Gunnar Mallon, trading as DeafC4t
+("DeafC4t", "we", "us"), sole trader,
+Bankastraat, Groningen, email: hello@gunnarmallon.com, website:
+https://codewithgunnar.com
+
+By installing or using Desktop Cats ("the Software") you agree to these terms.
+If you do not agree, do not install or use the Software.
+
+1. LICENCE
+   DeafC4t grants you a free, non-exclusive, non-transferable licence to install
+   and use the Software on any number of computers you own or control, for
+   personal or business use.
+
+2. WHAT YOU MAY NOT DO
+   You may not sell, rent or sublicense the Software; redistribute it except as
+   the unmodified installer downloaded from the website above; or remove or
+   change any copyright notice. You may not reverse engineer the Software except
+   where the law expressly allows it.
+
+3. YOUR OWN CATS
+   You may add your own sprite sheets. You are responsible for having the right
+   to use any images you add. They stay on your computer; we never receive them.
+
+4. OWNERSHIP
+   The Software, including its artwork, the built-in cats "Snow" and "Maple",
+   the Desktop Cats name and logo, is owned by DeafC4t and protected by
+   copyright and other laws. All rights not expressly granted are reserved.
+
+5. PRIVACY
+   The Software works offline and does not collect, store or send any personal
+   data. See PRIVACY.txt.
+
+6. NO WARRANTY
+   The Software is provided free of charge, "as is", without warranty of any
+   kind, to the extent permitted by applicable law.
+
+7. LIMITATION OF LIABILITY
+   To the extent permitted by applicable law, DeafC4t is not liable for any
+   indirect, incidental or consequential damages arising from the use of the
+   Software. Nothing in this agreement limits or excludes liability for death or
+   personal injury caused by negligence, for fraud, for intent or gross
+   negligence, or any other liability that cannot be limited or excluded by law.
+
+8. CONSUMER RIGHTS
+   If you are a consumer, you keep all rights that the law of your country of
+   residence gives you and that cannot be waived by contract. Nothing in this
+   agreement affects those rights.
+
+9. TERMINATION
+   This licence ends automatically if you break these terms. You can end it at
+   any time by uninstalling the Software.
+
+10. GOVERNING LAW
+   This agreement is governed by the laws of The Netherlands, without
+   prejudice to mandatory consumer protection laws of your country of residence.
+
+11. CONTACT
+   Questions about this agreement: hello@gunnarmallon.com
