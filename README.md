@@ -1,0 +1,108 @@
+# Desktop Cats
+
+Little cats that live on your Windows 10 desktop. It comes with **Snow** (a fluffy white cat) and **Maple** (a brown tabby).
+You can add your own cats by dropping sprite sheets into a folder.
+
+Run **`DesktopCat.exe`**. It needs nothing else installed (it uses .NET Framework 4.8, which comes with Windows 10).
+
+## The cats folder
+On first start the app creates a **`Cats`** folder next to `DesktopCat.exe` (or `%APPDATA%\DesktopCat\Cats` if that location isn't writable) and puts the built-in cats in it.
+Right-click a cat → *Cats on screen* → *Open cats folder…*
+
+- **Every image in the folder is a cat, named after the file.** `Pebble.png` becomes a cat called *Pebble*.
+- **Drop in a sheet** and the new cat jumps onto the screen within a couple of seconds.
+  If you **change** a sheet, the cat updates where it stands. If you **delete** it, the cat leaves.
+- **`Name + Name.png`** files are two-cat interaction sheets, e.g. `Maple + Snow.png`.
+  You can have several for the same pair (`Snow + Maple.png`, `Snow + Maple 2.png`…).
+- Files that can't be used are listed under *Cats on screen → Couldn't use…*, and a tray notification says why.
+- If the folder has no cats at all when the app starts, Snow and Maple are put back.
+
+### Single-cat sheets
+A grid of equal cells with any number of frames per row (8, 16, …), on a transparent or plain one-colour background, with the cat **facing right**. One animation per row:
+
+| Row | Animation | |
+|---|---|---|
+| 1 | Idle: sitting, blinking | required (frame 1 is the resting pose) |
+| 2 | Walking | required |
+| 3 | Running | |
+| 4 | Sitting down (from standing) | |
+| 5 | Sleeping, curled up | |
+| 6 | Jumping (crouch, take-off, air, landing) | |
+| 7 | Playing with paws, on its back | |
+| 8 | Stretching | |
+| 9 | Turning around (starts facing right, ends facing left) | optional: without it the cat flips |
+| 10 | Climbing (wall on the cat's right) | optional: without it the cat only jumps onto windows |
+| 11 | Scratching upwards (wall on the cat's right) | optional |
+| 12 | Eating | optional |
+
+The app finds the grid by itself, removes the background and stray pixels, lines up every row on its baseline, and scales each cat so all cats come out the same size. Pixel art stays crisp.
+
+### Two-cat interaction sheets
+Both cats in every frame, eight rows: **chase, chase, play, play-fight, greeting, grooming, grooming, stare-off**.
+Which cat is on which side (matched by colour against the cats' own sheets), whether each is sitting, standing or lying (from the outline), and which way a chase runs are all worked out from the picture. Rows can have any number of frames. A sheet can be mirrored when needed, so either arrangement works.
+
+## What the cats do
+- Walk (turning around properly when they change direction), run (zoomies), hop, sit, blink, stretch, roll on their back to play, and nap curled up on the taskbar with little Zzz.
+- **Scratch** the edges of the screen and the sides of windows that reach down to the taskbar.
+- **Eat** from a little bowl now and then, or when you pick *Feed the cats*.
+- **Chase your cursor:** move the mouse quickly near a cat and it runs over, crouches, wiggles its butt and pounces.
+- **Climb windows:** a cat jumps onto the top edge of an open window, or climbs up the side of one that reaches the taskbar. It rides along if you move the window, and falls off if the window closes, minimizes or gets covered.
+- Walk across monitors. A cat drops down if the next screen's taskbar is lower.
+- Get sleepier the longer they're active, and especially when you've been away from the mouse.
+- **Two cats with an interaction sheet interact** every so often: greeting (nose touch), grooming each other, playing, chasing each other, stare-offs and play-fights.
+  These chain naturally: a greeting can turn into grooming, and a stare-off can escalate into a play-fight that ends in a chase or with both cats walking off in a huff.
+  A cat will also often curl up and nap next to another one.
+- Each cat has its own temperament (some are lazier, some more playful), derived from its name.
+
+## Interacting
+| You do | The cat does |
+|---|---|
+| Click | meows, purrs with hearts, rolls over, hops or stretches |
+| Click while it sleeps | jumps awake, startled |
+| Click 4+ times quickly | hisses and runs away |
+| Move the mouse back and forth over it (petting) | purrs, hearts, stays put and may roll over |
+| Drag it | picks it up. Let go to drop it, or flick to throw it |
+| Right-click a cat | opens the settings menu. Commands go to that cat |
+| Right-click the tray icon | the same menu. Commands go to all cats |
+| Click or drag a cat in the middle of an interaction | breaks it up |
+| Double-click the tray icon | the cats come to your cursor |
+
+## Settings (right-click menu)
+- *Ask the cat to…*: come here, chase, sit, nap, play, stretch, scratch, zoomies. With a partner it has a sheet with: say hello, groom, play, chase, stare-off, play-fight.
+- *Feed the cats*
+- *Cats on screen*: one entry per sheet in the folder (at least one cat stays out), *Open cats folder…*
+- *Size* (Tiny–Huge) and *Energy level* (Lazy–Hyper)
+- Toggles: chase mouse cursor, climb on windows, speech bubbles & hearts, hide during fullscreen apps, start with Windows
+- *Hide for 15 minutes*, *Exit*
+
+Size, energy and the toggles apply to all cats. Settings are saved to `%APPDATA%\DesktopCat\settings.ini`.
+
+## Staying out of your way
+- Each cat is a per-pixel transparent, always-on-top window with no taskbar button.
+- It never takes keyboard focus.
+- Clicks go through every transparent pixel.
+- It hides itself while a fullscreen game or video is in front.
+- It uses roughly 0–1% CPU.
+
+## Building
+```powershell
+.\build.ps1        # needs the .NET SDK (or Visual Studio); outputs DesktopCat.exe
+```
+Everything in `assets/defaults/` is embedded and written to the cats folder on first run.
+
+Developer aids:
+- `DesktopCat.exe --report <file>` writes how every sheet in the cats folder was read: grid, frames per row, and for interaction sheets who is where, poses and chase direction.
+- `--demo` cycles through every interaction plus eating and scratching.
+- `--snapshot <folder>` saves the cat windows' own pixels (not the screen) as PNGs, plus a log of what each cat does.
+
+## Layout
+- `src/Program.cs`: entry point, DPI awareness, single instance, `--report`
+- `src/CatApp.cs`: tray icon, shared menu, which cats are on screen, reloading the cats folder
+- `src/Library.cs`: the cats folder: cats, interaction sheets and their analysis
+- `src/SheetLoader.cs`: reads any sprite sheet: grid detection, background removal, clean-up, measuring
+- `src/Sprites.cs`: per-cat frame scaling and caching, frame sequences for any row length
+- `src/CatForm.cs`: one layered window per cat: rendering, mouse input
+- `src/Cat.cs`: physics, animation, cross-fades, turning, planning
+- `src/Behaviors.cs`: behaviour steps (sit, walk, sleep, chase, climb, scratch, eat…), decisions, reactions
+- `src/World.cs`: monitors, taskbar floor, window ledges and sides, fullscreen detection
+- `src/Interactions.cs`: two-cat interactions (planning, coordination, the cats' parts)

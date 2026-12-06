@@ -1,0 +1,24 @@
+# Build output (recreate with .\build.ps1)
+DesktopCat.exe
+*.pdb
+bin/
+obj/
+
+# Python caches (tools/)
+__pycache__/
+*.pyc
+
+# Editor / IDE files
+.vs/
+.vscode/
+*.suo
+*.user
+.idea/
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Windows clutter
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
