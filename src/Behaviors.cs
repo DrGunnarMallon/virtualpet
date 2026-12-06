@@ -309,76 +309,214 @@ namespace DesktopCat
         public override void End(Cat c) { c.Wiggle = 0; }
     }
 
-    /// <summary>Climbs up the side of a window that reaches the floor, then pulls itself onto the top edge.</summary>
+    /// <summary>
+    /// Something a cat can climb: a window's left or right side (from outside the window, or in front of it
+    /// along its inner border), or the edge up to a neighbouring monitor whose floor is higher.
+    /// </summary>
+    internal sealed class ClimbTarget
+    {
+        public bool IsWindow;
+        public Ledge Window;
+        public bool LeftEdge;     // window: its left side (otherwise its right side)
+        public bool Inside;       // window: climbing in front of the window, along the inside of its border
+        public MonitorEdge Monitor;
+        /// <summary>Just a wall (screen edge, window side): climb up to <see cref="StopY"/>, cling a moment, come back down.</summary>
+        public bool Excursion;
+        public double StopY;      // excursion: where the feet stop going up
+
+        public static ClimbTarget OnWindow(Ledge l, bool leftEdge, bool inside)
+        {
+            return new ClimbTarget { IsWindow = true, Window = l, LeftEdge = leftEdge, Inside = inside };
+        }
+        public static ClimbTarget OnMonitor(MonitorEdge m) { return new ClimbTarget { Monitor = m }; }
+        public static ClimbTarget OnWall(Wall w, double stopY)
+        {
+            return new ClimbTarget { Excursion = true, StopY = stopY, Monitor = new MonitorEdge { X = w.X, WallOnRight = w.OnRight } };
+        }
+
+        /// <summary>Is the surface on the cat's right while it climbs?</summary>
+        public bool WallOnRight { get { return IsWindow ? LeftEdge ^ Inside : Monitor.WallOnRight; } }
+        public double EdgeX { get { return IsWindow ? (LeftEdge ? Window.RawLeft : Window.RawRight) : Monitor.X; } }
+        public double TopY { get { return IsWindow ? Window.Top : Excursion ? double.MinValue : Monitor.TopY; } }
+
+        /// <summary>The cat's X while climbing (so its paws touch the edge).</summary>
+        public double ClimbX(Cat c) { return EdgeX + ClimbStep.OffsetFromEdge(c, WallOnRight); }
+
+        /// <summary>Re-reads a window's position; false if it is gone, minimized, maximized...</summary>
+        public bool Refresh(Cat c) { return !IsWindow || World.Refresh(ref Window, (int)(c.H * 0.6)); }
+    }
+
+    /// <summary>
+    /// Climbs up a window side or a monitor edge, then pulls itself up on top. Starts on the ground next to the
+    /// edge, or (with a cling height) leaps at the edge first and grabs on part-way up.
+    /// </summary>
     internal sealed class ClimbStep : Step
     {
-        Ledge l;
-        readonly bool leftSide;
-        int phase; // 0 climbing, 1 pulling up / landing, 2 fell off
+        readonly ClimbTarget t;
+        readonly double clingY;   // NaN: climb from where the cat stands
+        enum P { Crouch, Leap, Climb, Cling, Down, Land, Fall }
+        P p;
+        double pt, x0, y0, vx, vy, flight, speed, floorY, clingFor;
 
-        public ClimbStep(Ledge target, bool leftSide)
+        public ClimbStep(ClimbTarget target, double clingY = double.NaN)
         {
-            l = target; this.leftSide = leftSide;
+            t = target; this.clingY = clingY;
             Need = Posture.Standing; Result = Posture.Standing; Interruptible = false;
         }
 
-        /// <summary>Where X has to be, relative to the window edge, for the climbing paws to touch it.</summary>
-        public static double OffsetFromEdge(Cat c, bool leftSide)
+        /// <summary>Where X has to be, relative to the edge, for the climbing paws to touch it.</summary>
+        public static double OffsetFromEdge(Cat c, bool wallOnRight)
         {
-            bool faceLeft = !leftSide;   // the climb frames have the surface on the cat's right
+            bool faceLeft = !wallOnRight;   // the climb frames have the surface on the cat's right
             Rectangle b = c.Sp.Bounds(Anim.Climb, 0, faceLeft);
             return c.Sp.FrameW / 2.0 - (faceLeft ? b.Left : b.Right);
         }
 
-        double Edge { get { return leftSide ? l.RawLeft : l.RawRight; } }
-
         public override void Begin(Cat c)
         {
             c.CurSpeed = 0;
-            c.Face(!leftSide);
-            c.Climbing = true;
-            c.Loop(Anim.Climb, 0.9);
+            floorY = c.Y;
+            c.Climbing = true;    // no gravity or floor from here on: this step moves the cat
+            if (double.IsNaN(clingY)) StartClimbing(c);
+            else
+            {
+                c.Face(!t.WallOnRight);
+                c.Hold(Anim.Jump, 0);
+                p = P.Crouch;
+            }
+        }
+
+        void StartClimbing(Cat c)
+        {
+            c.Face(!t.WallOnRight);
+            // long climbs (up to another monitor) go a bit faster
+            double dist = Math.Max(c.H, c.Y - (t.Excursion ? t.StopY : t.TopY));
+            speed = Math.Max(c.H * 1.0, dist / 7.0);
+            c.Loop(Anim.Climb, 0.9 * c.H / speed);
+            p = P.Climb; pt = 0;
         }
 
         protected override bool Update(Cat c, double dt)
         {
-            switch (phase)
+            pt += dt;
+            switch (p)
             {
-                case 0:
+                case P.Crouch:
                 {
-                    if (!World.Refresh(ref l, (int)(c.H * 0.6)) || T > 25) { FallOff(c); return false; }
-                    double tx = Edge + OffsetFromEdge(c, leftSide);
-                    c.X += (tx - c.X) * Math.Min(1, dt * 12);
-                    c.Y -= c.H * 0.95 * dt * Math.Min(1, T / 0.3);
-                    Rectangle b = c.Sp.Bounds(c.Row, c.Col, c.FaceLeft);
-                    double head = c.Y - (c.Sp.FrameH - c.Sp.PadBottomScaled) + b.Top;
-                    if (head <= l.Top)
+                    c.Wiggle = Math.Sin(pt * 38) * c.W * 0.012;
+                    if (pt < 0.4) return false;
+                    c.Wiggle = 0;
+                    if (!t.Refresh(c)) { c.Climbing = false; return true; }
+                    // a leap that peaks a little above the grab point and meets the edge on the way down
+                    double g = c.Gravity;
+                    double rise = Math.Max(0, c.Y - clingY);
+                    double apex = rise + c.H * 0.35;
+                    x0 = c.X; y0 = c.Y;
+                    vy = -Math.Sqrt(2 * g * apex);
+                    flight = (-vy + Math.Sqrt(Math.Max(0, vy * vy - 2 * g * rise))) / g;
+                    vx = (t.ClimbX(c) - x0) / Math.Max(0.1, flight);
+                    if (Math.Abs(vx) > c.RunSpeed * 2.2) { c.Climbing = false; return true; } // too far after all
+                    if (Math.Abs(vx) > 1) c.Face(vx < 0);
+                    p = P.Leap; pt = 0;
+                    return false;
+                }
+                case P.Leap:
+                {
+                    double tt = Math.Min(pt, flight);
+                    c.X = x0 + vx * tt;
+                    c.Y = y0 + vy * tt + c.Gravity * tt * tt / 2;
+                    c.VY = vy + c.Gravity * tt;
+                    c.SetAirFrame();
+                    if (pt >= flight)
                     {
-                        // over the top: pull up onto the window's edge
-                        c.Climbing = false;
-                        c.PlaceOnLedge(l, Edge + (leftSide ? 1 : -1) * c.BodyHalf);
-                        c.Once(Anim.Jump, c.LandSeq, 0.35);
-                        phase = 1;
+                        StartClimbing(c);   // grab on
+                        if (CatForm.SnapshotDir != null) c.DevLog("grabbed on");
                     }
                     return false;
                 }
-                case 1:
+                case P.Climb:
+                {
+                    if (!t.Refresh(c) || T > 30) { FallOff(c); return false; }
+                    double tx = t.ClimbX(c);
+                    c.X += (tx - c.X) * Math.Min(1, dt * 12);
+                    c.Y -= speed * dt * Math.Min(1, pt / 0.3);
+                    Rectangle b = c.Sp.Bounds(c.Row, c.Col, c.FaceLeft);
+                    double head = c.Y - (c.Sp.FrameH - c.Sp.PadBottomScaled) + b.Top;
+                    if (head <= t.TopY) PullUp(c);
+                    else if (t.Excursion && c.Y <= t.StopY)
+                    {
+                        if (CatForm.SnapshotDir != null) c.DevLog("clinging to a wall");
+                        // high enough: hang on and look around for a moment
+                        c.Hold(c.Row, c.Col, false);
+                        clingFor = 0.8 + Cat.Rnd.NextDouble() * 1.8;
+                        p = P.Cling; pt = 0;
+                    }
+                    return false;
+                }
+                case P.Cling:
+                    if (pt < clingFor) return false;
+                    if (Cat.Rnd.NextDouble() < 0.45 || c.Y > floorY - c.H * 1.2)
+                    {
+                        // climb back down, tail first
+                        int n = c.N(Anim.Climb);
+                        c.Play(Anim.Climb, Seq.Rev(n), n / (0.9 * c.H / speed), true, false);
+                        p = P.Down; pt = 0;
+                    }
+                    else
+                    {
+                        // or kick off the wall and drop down
+                        c.Climbing = false;
+                        c.Face(t.WallOnRight);
+                        c.Launch((t.WallOnRight ? -1 : 1) * c.W * 1.6, -Math.Sqrt(2 * c.Gravity * c.H * 0.3), IntPtr.Zero);
+                        p = P.Fall;
+                    }
+                    return false;
+                case P.Down:
+                    c.Y = Math.Min(floorY, c.Y + speed * 1.2 * dt);
+                    if (c.Y >= floorY)
+                    {
+                        c.Climbing = false;
+                        c.Face(t.WallOnRight);   // turn away from the wall
+                        c.Once(Anim.Jump, c.LandSeq, 0.3);
+                        p = P.Land;
+                    }
+                    return false;
+                case P.Land:
                     return c.AnimDone;
                 default:
                     c.SetAirFrame();
-                    if (c.Landed) { c.Once(Anim.Jump, c.LandSeq, 0.3, false); phase = 1; }
+                    if (c.Landed) { c.Once(Anim.Jump, c.LandSeq, 0.3, false); p = P.Land; }
                     return false;
             }
+        }
+
+        /// <summary>Over the top: onto the window's top edge, or onto the higher monitor's floor.</summary>
+        void PullUp(Cat c)
+        {
+            c.Climbing = false;
+            if (t.IsWindow)
+                c.PlaceOnLedge(t.Window, t.EdgeX + (t.LeftEdge ? 1 : -1) * c.BodyHalf);
+            else
+            {
+                c.OnLedge = false; c.Airborne = false; c.VX = c.VY = 0;
+                c.Y = t.Monitor.TopY;
+                c.X = t.Monitor.LandX;
+            }
+            c.Face(!t.WallOnRight);
+            c.Once(Anim.Jump, c.LandSeq, 0.35);
+            p = P.Land;
+            if (CatForm.SnapshotDir != null) c.DevLog("climbed up " + (t.IsWindow ? (t.Inside ? "inside " : "outside ") + (t.LeftEdge ? "left" : "right") + " of a window" : "to a higher monitor"));
         }
 
         void FallOff(Cat c)
         {
             c.Climbing = false;
-            c.Launch(0, 0, l.Hwnd);
-            phase = 2;
+            c.Launch(0, 0, t.IsWindow ? t.Window.Hwnd : IntPtr.Zero);
+            p = P.Fall;
+            if (CatForm.SnapshotDir != null) c.DevLog("fell off while climbing");
         }
 
-        public override void End(Cat c) { c.Climbing = false; }
+        public override void End(Cat c) { c.Climbing = false; c.Wiggle = 0; }
     }
 
     /// <summary>Sharpening claws on a screen edge or a window's side.</summary>
@@ -506,29 +644,40 @@ namespace DesktopCat
             double act = Act;
             var opts = new List<KeyValuePair<double, Action>>();
             Action<double, Action> add = (w, a) => { if (w > 0) opts.Add(new KeyValuePair<double, Action>(w, a)); };
+            // the user's activity mix (Settings window) scales each choice; 1 = the default mix
+            Func<int, double> f = i => S.SoloFactor(Kind.Key, i);
 
-            add(28, Wander);
-            add(OnLedge ? 1.5 : 5 * act, Zoomies);
-            add(20, () => Run(new SitStep(R(4, 12))));
+            add(28 * f(Mix.Walk), Wander);
+            add((OnLedge ? 1.5 : 5 * act) * f(Mix.Zoomies), Zoomies);
+            add(20 * f(Mix.Sit), () => Run(new SitStep(R(4, 12))));
             double sleepW = (2.5 + 30 * (1 - Energy) * (1 - Energy)) / act + (UserIdle > 180 ? 20 : 0);
-            add(sleepW, Sleep);
-            add(5, () => Run(new StretchStep(), new SitStep(R(2, 5))));
-            add(6 * act, () => Run(new PlayStep(R(3, 7)), new SitStep(R(2, 4))));
-            add(3 * act, () => { Face(Rnd.NextDouble() < 0.5); Run(Hop(R(0.35, 0.7), R(0.8, 1.6))); });
-            if (S.ClimbWindows && !OnLedge) add(10 * act, Climb);
-            if (Sp.Has(Anim.Scratch) && !OnLedge) add(3.5 * act, Scratch);
-            if (Sp.Has(Anim.Eat)) add(1.5, Snack);
+            add(sleepW * f(Mix.Sleep), Sleep);
+            add(5 * f(Mix.Stretch), () => Run(new StretchStep(), new SitStep(R(2, 5))));
+            add(6 * act * f(Mix.Play), () => Run(new PlayStep(R(3, 7)), new SitStep(R(2, 4))));
+            add(3 * act * f(Mix.Hop), () => { Face(Rnd.NextDouble() < 0.5); Run(Hop(R(0.35, 0.7), R(0.8, 1.6))); });
+            if (S.ClimbWindows) add((OnLedge ? 4 : 10) * act * f(Mix.Climb), Climb);
+            // stuck on a lower monitor? climb back up, especially if the other cats or you are up there
+            MonitorEdge up;
+            if (HigherMonitor(out up))
+            {
+                double w = 5;
+                foreach (var o in All) if (o != this && up.Area.Contains((int)o.X, (int)o.Y - 4)) w += 20;
+                if (up.Area.Contains(Cursor)) w += 8;
+                add(w * act * Math.Max(0.4, f(Mix.Climb)), () => ClimbToMonitor(up));
+            }
+            if (Sp.Has(Anim.Scratch) && !OnLedge) add(3.5 * act * f(Mix.Scratch), Scratch);
+            if (Sp.Has(Anim.Eat)) add(1.5 * f(Mix.Eat), Snack);
             if (OnLedge) add(12, () => { var s = new List<Step>(JumpDownSteps()); s.Add(new SitStep(R(2, 5))); Run(s.ToArray()); });
             if (S.ChaseMouse && UserIdle < 4 && chaseCooldown <= 0 && Math.Abs(Cursor.Y - Y) < H * 5)
-                add(4 * act, () => { chaseCooldown = 15; Run(new ChaseStep()); });
-            if (UserIdle < 15) add(4, () => Visit(false));
+                add(4 * act * f(Mix.Chase), () => { chaseCooldown = 15; Run(new ChaseStep()); });
+            if (UserIdle < 15) add(4 * f(Mix.Visit), () => Visit(false));
             Cat friend = ReachableFriend();
             if (friend != null)
             {
                 bool napping = friend.Current is SleepStep;
-                add(napping ? 22 : 2, () => VisitFriend(friend, napping));
-                if (Interaction.Ready && Interaction.CanPair(this, friend))
-                    add(14 * act, () => { if (!Interaction.TryStart(this, friend)) Wander(); });
+                add((napping ? 22 : 2) * f(Mix.Friends), () => VisitFriend(friend, napping));
+                if (Interaction.Ready && Interaction.CanPair(this, friend) && Interaction.Wanted(this, friend))
+                    add(14 * act * f(Mix.Friends), () => { if (!Interaction.TryStart(this, friend)) Wander(); });
             }
 
             double total = 0;
@@ -573,46 +722,138 @@ namespace DesktopCat
             Run(steps.ToArray());
         }
 
+        /// <summary>
+        /// Up onto a window: jump straight onto its top edge, climb one of its sides from the floor (outside the
+        /// window or in front of it), or leap at a side that ends higher up, grab on and climb the rest.
+        /// Works from the taskbar and from the top of another window.
+        /// </summary>
         void Climb()
         {
-            var ledges = World.FindLedges((int)(H * 0.95));
             double a, b; Range(out a, out b);
-            var good = new List<Ledge>();
+            var ledges = World.FindLedges((int)(H * 0.95));
             IntPtr fg = Native.GetForegroundWindow();
+            bool canClimb = Sp.Has(Anim.Climb);
+            var options = new List<KeyValuePair<double, Step[]>>();
+            Action<double, Step[]> add = (w, st) => options.Add(new KeyValuePair<double, Step[]>(w, st));
+
             foreach (var l in ledges)
             {
+                if (OnLedge && l.Hwnd == Ledge.Hwnd) continue;
                 double h = Y - l.Top;
-                if (h < H * 1.0 || h > H * 7.5) continue;
-                if (l.Right - W * 0.7 < a || l.Left + W * 0.7 > b) continue;
-                good.Add(l);
-                if (l.Hwnd == fg) { good.Add(l); good.Add(l); } // favour the window you're using
-            }
-            if (good.Count == 0) { Wander(); return; }
-            Ledge t = good[Rnd.Next(good.Count)];
+                if (h < H * 1.0) continue;
+                double fav = l.Hwnd == fg ? 3 : 1;   // favour the window you're using
 
-            // windows that come down to the floor can be climbed up the side
-            if (Sp.Has(Anim.Climb) && Rnd.NextDouble() < 0.6)
+                // 1. jump straight up onto the top edge
+                if (h <= H * 7.5 && l.Right - W * 0.7 >= a && l.Left + W * 0.7 <= b)
+                {
+                    double landX = R(l.Left + W * 0.6, Math.Max(l.Left + W * 0.6, l.Right - W * 0.6));
+                    double takeoff = ClampToRange(landX + (landX > X ? -1 : 1) * W * 0.4);
+                    takeoff = Math.Max(l.Left - W * 0.5, Math.Min(l.Right + W * 0.5, takeoff));
+                    add(fav, new[] { new MoveStep(takeoff, Math.Abs(takeoff - X) > W * 5, 20), JumpToLedge(l, landX) });
+                }
+                if (!canClimb) continue;
+
+                // 2. climb a side, outside or in front of the window
+                foreach (bool leftEdge in new[] { true, false })
+                    foreach (bool inside in new[] { false, true })
+                    {
+                        var target = ClimbTarget.OnWindow(l, leftEdge, inside);
+                        double edge = target.EdgeX;
+                        if (World.AreaAt(edge + (leftEdge ? 2 : -2), l.Top + 2) == null) continue;   // that side is off-screen
+                        double cx = target.ClimbX(this);
+                        // where the side starts: our floor if the window comes down that far, otherwise its bottom
+                        double cling = Math.Min(Y, l.Bottom - H * 0.1);
+                        if (cling - l.Top < H * 0.9) continue;
+                        if (!World.SideVisible(l.Hwnd, (int)edge, leftEdge, (int)(l.Top + H * 0.3), (int)(cling - H * 0.2))) continue;
+
+                        if (cling >= Y - H * 0.25)
+                        {
+                            // from the floor: walk over and start climbing
+                            if (cx < a - BodyHalf || cx > b + BodyHalf) continue;
+                            add(1.6 * fav, new Step[] { new MoveStep(cx, Math.Abs(cx - X) > W * 5, 20), new ClimbStep(target) });
+                        }
+                        else
+                        {
+                            // the side ends higher up: leap at it and grab on
+                            if (Y - cling > H * 4.5) continue;
+                            double dir = target.WallOnRight ? 1 : -1;     // the leap goes toward the wall
+                            double takeoff = Math.Max(a, Math.Min(b, cx - dir * W * R(0.9, 1.8)));
+                            if (dir * (cx - takeoff) < W * 0.3) continue;
+                            add(1.3 * fav, new Step[] { new MoveStep(takeoff, Math.Abs(takeoff - X) > W * 5, 20), new ClimbStep(target, cling) });
+                        }
+                    }
+            }
+            // 3. no windows to get onto (e.g. everything maximized): climb partway up a wall and back
+            if (canClimb && !OnLedge)
             {
-                var sides = new List<bool>();
-                if (t.Bottom >= Y - H * 0.35)
-                {
-                    int y0 = (int)(t.Top + H * 0.3), y1 = (int)(Y - H * 0.3);
-                    if (t.RawLeft - W * 0.5 >= a - BodyHalf && World.SideVisible(t.Hwnd, t.RawLeft, true, y0, y1)) sides.Add(true);
-                    if (t.RawRight + W * 0.5 <= b + BodyHalf && World.SideVisible(t.Hwnd, t.RawRight, false, y0, y1)) sides.Add(false);
-                }
-                if (sides.Count > 0)
-                {
-                    bool left = sides[Rnd.Next(sides.Count)];
-                    double x = (left ? t.RawLeft : t.RawRight) + ClimbStep.OffsetFromEdge(this, left);
-                    Run(new MoveStep(x, Math.Abs(x - X) > W * 5, 20), new ClimbStep(t, left), new SitStep(R(3, 8)));
-                    return;
-                }
+                Step[] wall = WallClimb();
+                if (wall != null) add(options.Count == 0 ? 1 : 0.8, wall);
             }
+            if (options.Count == 0) { Wander(); return; }
 
-            double landX = R(t.Left + W * 0.6, Math.Max(t.Left + W * 0.6, t.Right - W * 0.6));
-            double takeoff = ClampToRange(landX + (landX > X ? -1 : 1) * W * 0.4);
-            takeoff = Math.Max(t.Left - W * 0.5, Math.Min(t.Right + W * 0.5, takeoff));
-            Run(new MoveStep(takeoff, Math.Abs(takeoff - X) > W * 5, 20), JumpToLedge(t, landX), new SitStep(R(3, 8)));
+            double total = 0;
+            foreach (var o in options) total += o.Key;
+            double pick = Rnd.NextDouble() * total;
+            foreach (var o in options)
+            {
+                pick -= o.Key;
+                if (pick > 0) continue;
+                var steps = new List<Step>(o.Value) { new SitStep(R(3, 8)) };
+                Run(steps.ToArray());
+                return;
+            }
+        }
+
+        /// <summary>
+        /// Walk to a screen edge or the side of a window that reaches the floor, then climb partway up it.
+        /// Returns the steps to walk there and climb (null if there is no wall with room to climb).
+        /// </summary>
+        Step[] WallClimb()
+        {
+            double a, b; Range(out a, out b);
+            double L = a - BodyHalf, Rt = b + BodyHalf;
+            var walls = World.FindWalls(Y, L, Rt, H);
+            walls.Add(new Wall { X = (int)Math.Round(L), OnRight = false });
+            walls.Add(new Wall { X = (int)Math.Round(Rt), OnRight = true });
+            Wall w = walls[Rnd.Next(walls.Count)];
+            Rectangle area = World.NearestArea(w.X + (w.OnRight ? -2 : 2), Y - 2);
+            double maxUp = Y - area.Top - H * 1.6;
+            if (maxUp < H * 1.2) return null;
+            double stop = Y - Math.Min(maxUp, H * R(1.5, 4.5));
+            var target = ClimbTarget.OnWall(w, stop);
+            return new Step[] { new MoveStep(c => target.ClimbX(c), false, 25), new ClimbStep(target) };
+        }
+
+        /// <summary>A neighbouring monitor with a higher floor this cat could climb up to (if any).</summary>
+        bool HigherMonitor(out MonitorEdge edge)
+        {
+            edge = new MonitorEdge();
+            if (OnLedge || !Sp.Has(Anim.Climb)) return false;
+            double a, b; Range(out a, out b);
+            var list = World.HigherNeighbours(Y, a - BodyHalf, b + BodyHalf, H, BodyHalf);
+            if (list.Count == 0) return false;
+            edge = list[Rnd.Next(list.Count)];
+            return true;
+        }
+
+        /// <summary>Developer aid (--climbtest): climb back up to a higher monitor if possible, else climb a window or wander off to the right.</summary>
+        public void DevClimb()
+        {
+            if (Busy) return;
+            MonitorEdge up;
+            if (HigherMonitor(out up)) { DevLog("test: monitor climb"); ClimbToMonitor(up); return; }
+            if (Rnd.NextDouble() < 0.6) { DevLog("test: window climb"); Climb(); return; }
+            double a, b; Range(out a, out b);
+            DevLog("test: walk right");
+            Run(new MoveStep(b, true, 30), new SitStep(2));
+        }
+
+        /// <summary>Climbs up the edge to a monitor whose floor is higher (e.g. back from a lower screen).</summary>
+        void ClimbToMonitor(MonitorEdge m)
+        {
+            var target = ClimbTarget.OnMonitor(m);
+            double cx = target.ClimbX(this);
+            Run(new MoveStep(cx, Math.Abs(cx - X) > W * 5, 25), new ClimbStep(target), new SitStep(R(3, 6)));
         }
 
         void Scratch()

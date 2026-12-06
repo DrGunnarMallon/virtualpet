@@ -14,6 +14,16 @@ namespace DesktopCat
         public int RawRight, Bottom;
     }
 
+    /// <summary>The edge between the screen a cat is on and a neighbouring screen whose floor is higher.</summary>
+    internal struct MonitorEdge
+    {
+        public double X;          // the edge
+        public bool WallOnRight;  // the higher screen is to the right of the climbing cat
+        public double TopY;       // the higher floor
+        public double LandX;      // where the cat ends up on it
+        public Rectangle Area;    // the higher screen's working area
+    }
+
     /// <summary>Something upright the cat can scratch: a screen edge or a window's side.</summary>
     internal struct Wall
     {
@@ -76,28 +86,38 @@ namespace DesktopCat
 
         public static bool TryLedge(IntPtr h, int minHeadroom, out Ledge ledge)
         {
+            string why;
+            return TryLedge(h, minHeadroom, out ledge, out why);
+        }
+
+        /// <summary>Can a cat use this window's top edge? If not, <paramref name="why"/> says why (for --report).</summary>
+        public static bool TryLedge(IntPtr h, int minHeadroom, out Ledge ledge, out string why)
+        {
             ledge = new Ledge();
-            if (!Native.IsWindowVisible(h) || Native.IsIconic(h) || Native.IsZoomed(h)) return false;
+            why = null;
+            if (!Native.IsWindowVisible(h)) { why = "hidden"; return false; }
+            if (Native.IsIconic(h)) { why = "minimized"; return false; }
+            if (Native.IsZoomed(h)) { why = "maximized"; return false; }
             int ex = Native.GetWindowLong(h, Native.GWL_EXSTYLE);
             int st = Native.GetWindowLong(h, Native.GWL_STYLE);
-            if ((ex & Native.WS_EX_TOOLWINDOW) != 0 || (ex & Native.WS_EX_TRANSPARENT) != 0) return false;
-            if ((st & Native.WS_CHILD) != 0) return false;
-            if (Native.GetWindowTextLength(h) == 0) return false;
-            if (Native.IsCloaked(h)) return false;
-            if (ShellClasses.Contains(Native.ClassOf(h))) return false;
+            if ((ex & Native.WS_EX_TOOLWINDOW) != 0 || (ex & Native.WS_EX_TRANSPARENT) != 0) { why = "tool window"; return false; }
+            if ((st & Native.WS_CHILD) != 0) { why = "child"; return false; }
+            if (Native.GetWindowTextLength(h) == 0) { why = "untitled"; return false; }
+            if (Native.IsCloaked(h)) { why = "cloaked"; return false; }
+            if (ShellClasses.Contains(Native.ClassOf(h))) { why = "shell"; return false; }
             Native.RECT r;
-            if (!Native.FrameBounds(h, out r)) return false;
-            if (r.Width < 240 || r.Height < 120) return false;
+            if (!Native.FrameBounds(h, out r)) { why = "no bounds"; return false; }
+            if (r.Width < 240 || r.Height < 120) { why = "small"; return false; }
 
             Rectangle? area = AreaAt(r.Left + r.Width / 2.0, r.Top + 1);
-            if (area == null) return false;
+            if (area == null) { why = "top off-screen"; return false; }
             Rectangle a = area.Value;
-            if (r.Top - minHeadroom < a.Top) return false;          // no room for the cat above it
-            if (r.Top > a.Bottom - 40) return false;                 // practically at the floor
-            if (r.Left <= a.Left && r.Right >= a.Right && r.Top <= a.Top + 2) return false; // full screen-ish
+            if (r.Top - minHeadroom < a.Top) { why = "no headroom above"; return false; }
+            if (r.Top > a.Bottom - 40) { why = "top at the floor"; return false; }
+            if (r.Left <= a.Left && r.Right >= a.Right && r.Top <= a.Top + 2) { why = "fills screen"; return false; }
 
             int left = Math.Max(r.Left, a.Left), right = Math.Min(r.Right, a.Right);
-            if (right - left < 200) return false;
+            if (right - left < 200) { why = "narrow on screen"; return false; }
 
             // the top edge must be visibly ours at a few points
             int visible = 0;
@@ -106,11 +126,35 @@ namespace DesktopCat
                 int x = left + (right - left) * i / 6;
                 if (EdgeVisible(h, x, r.Top)) visible++;
             }
-            if (visible < 3) return false;
+            if (visible < 3) { why = "top edge covered (" + visible + "/5 visible)"; return false; }
 
             ledge.Hwnd = h; ledge.Left = left; ledge.Right = right; ledge.Top = r.Top; ledge.RawLeft = r.Left;
             ledge.RawRight = r.Right; ledge.Bottom = r.Bottom;
             return true;
+        }
+
+        /// <summary>Developer aid (--report): every visible top-level window (class name and position only) and whether cats can use it.</summary>
+        public static List<string> DescribeWindows(int minHeadroom)
+        {
+            var lines = new List<string>();
+            foreach (var s in Screen.AllScreens)
+                lines.Add(string.Format("Screen {0} working area {1}", s.Bounds, s.WorkingArea));
+            Native.EnumWindows((h, l) =>
+            {
+                try
+                {
+                    if (!Native.IsWindowVisible(h)) return true;
+                    Ledge ledge; string why;
+                    bool ok = TryLedge(h, minHeadroom, out ledge, out why);
+                    if (why == "hidden" || why == "tool window" || why == "untitled" || why == "cloaked" || why == "child") return true;
+                    Native.RECT r;
+                    Native.FrameBounds(h, out r);
+                    lines.Add(string.Format("  {0,-36} L{1} T{2} R{3} B{4}  {5}", Native.ClassOf(h), r.Left, r.Top, r.Right, r.Bottom, ok ? "OK" : why));
+                }
+                catch { }
+                return true;
+            }, IntPtr.Zero);
+            return lines;
         }
 
         /// <summary>True if the given window is what you see just below (x, top).</summary>
@@ -136,6 +180,32 @@ namespace DesktopCat
             ledge.RawLeft = r.Left;
             ledge.RawRight = r.Right; ledge.Bottom = r.Bottom;
             return ledge.Right - ledge.Left > 60;
+        }
+
+        /// <summary>
+        /// Neighbouring monitors whose floor (taskbar) is higher than the floor at y, touching the walkable
+        /// stretch [left, right] at one of its ends: a cat can climb up the edge between the screens.
+        /// </summary>
+        public static List<MonitorEdge> HigherNeighbours(double y, double left, double right, double catH, double bodyHalf)
+        {
+            var list = new List<MonitorEdge>();
+            foreach (var s in Screen.AllScreens)
+            {
+                Rectangle wa = s.WorkingArea, b = s.Bounds;
+                if (wa.Bottom > y - catH * 0.6) continue;              // not (much) higher
+                bool atLeft = Math.Abs(b.Right - left) <= 2, atRight = Math.Abs(b.Left - right) <= 2;
+                if (!atLeft && !atRight) continue;
+                double x = atLeft ? left : right;
+                // our side of the edge has to reach up high enough for the climbing cat
+                Rectangle? ours = AreaAt(atLeft ? x + 1 : x - 1, y - 2);
+                Screen own = Screen.FromPoint(new Point((int)(atLeft ? x + 1 : x - 1), (int)y - 2));
+                if (ours == null || own.Bounds.Top > wa.Bottom - catH * 1.2) continue;
+                // and the higher floor must have room next to the edge
+                double land = atLeft ? Math.Min(wa.Right, b.Right) - bodyHalf * 1.2 : Math.Max(wa.Left, b.Left) + bodyHalf * 1.2;
+                if (land < wa.Left + bodyHalf || land > wa.Right - bodyHalf) continue;
+                list.Add(new MonitorEdge { X = x, WallOnRight = atRight, TopY = wa.Bottom, LandX = land, Area = wa });
+            }
+            return list;
         }
 
         /// <summary>Is the window what you see just inside its side edge, between y0 and y1?</summary>

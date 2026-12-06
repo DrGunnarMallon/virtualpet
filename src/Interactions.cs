@@ -66,6 +66,14 @@ namespace DesktopCat
             return true;
         }
 
+        /// <summary>Does the interaction mix leave anything these two cats have sheets for?</summary>
+        public static bool Wanted(Cat a, Cat b)
+        {
+            if (CatLibrary.Current == null) return false;
+            double[] mix = a.S.MixFor(a.Kind.Key).Duo;
+            return CatLibrary.Current.ClipsFor(a.Kind, b.Kind).Any(c => mix[(int)c.Type] > 0);
+        }
+
         public static void Cooldown(double activity)
         {
             nextAllowed = Clock + (35 + Cat.Rnd.NextDouble() * 50) / Math.Max(0.4, activity);
@@ -90,15 +98,33 @@ namespace DesktopCat
 
         bool Plan(Cat initiator, DuoType? force)
         {
-            double r = Cat.Rnd.NextDouble() * (initiator.Act > 1.2 ? 1.0 : 0.9);
             var script = new List<DuoType>();
             if (force != null) script.Add(force.Value);
-            else if (r < 0.24) { script.Add(DuoType.Greet); if (Cat.Rnd.NextDouble() < 0.55) script.Add(DuoType.Groom); }
-            else if (r < 0.42) script.Add(DuoType.Groom);
-            else if (r < 0.60) { script.Add(DuoType.Play); if (Cat.Rnd.NextDouble() < 0.35) script.Add(DuoType.Chase); }
-            else if (r < 0.74) { script.Add(DuoType.Stare); if (Cat.Rnd.NextDouble() < 0.45) { script.Add(DuoType.Fight); script.Add(DuoType.Chase); } }
-            else if (r < 0.90) script.Add(DuoType.Chase);
-            else { script.Add(DuoType.Fight); if (Cat.Rnd.NextDouble() < 0.7) script.Add(DuoType.Chase); }
+            else
+            {
+                // pick by the user's interaction mix (Settings window), among the kinds this pair has sheets for
+                double[] mix = initiator.S.MixFor(initiator.Kind.Key).Duo;
+                Func<DuoType, double> w = t => Clips.Any(c => c.Type == t) ? mix[(int)t] : 0;
+                Func<DuoType, double, bool> maybe = (t, p) => w(t) > 0 && Cat.Rnd.NextDouble() < p;
+                var types = (DuoType[])Enum.GetValues(typeof(DuoType));
+                double total = types.Sum(t => w(t));
+                if (total <= 0) return false;
+                double r = Cat.Rnd.NextDouble() * total;
+                DuoType first = types.First(t => w(t) > 0);
+                foreach (var t in types) { if (w(t) <= 0) continue; first = t; r -= w(t); if (r <= 0) break; }
+
+                // and sometimes one thing leads to another
+                script.Add(first);
+                switch (first)
+                {
+                    case DuoType.Greet: if (maybe(DuoType.Groom, 0.55)) script.Add(DuoType.Groom); break;
+                    case DuoType.Play: if (maybe(DuoType.Chase, 0.35)) script.Add(DuoType.Chase); break;
+                    case DuoType.Stare:
+                        if (maybe(DuoType.Fight, 0.45)) { script.Add(DuoType.Fight); if (maybe(DuoType.Chase, 0.9)) script.Add(DuoType.Chase); }
+                        break;
+                    case DuoType.Fight: if (maybe(DuoType.Chase, 0.7)) script.Add(DuoType.Chase); break;
+                }
+            }
 
             // where will the pair be? midway between the cats, kept on the floor
             double min, max;

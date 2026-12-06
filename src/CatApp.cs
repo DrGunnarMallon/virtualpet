@@ -17,6 +17,10 @@ namespace DesktopCat
         public readonly Settings S;
         public readonly double Dpi;
         public static bool MenuOpen;
+        /// <summary>Developer aid (--settings-shot DIR): pictures of the settings window, then exit.</summary>
+        public static string SettingsShotDir;
+        /// <summary>Developer aid (--climbtest): idle cats keep climbing (monitor edges, windows).</summary>
+        public static bool ClimbTest;
 
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly Dictionary<string, CatForm> cats = new Dictionary<string, CatForm>();
@@ -30,9 +34,15 @@ namespace DesktopCat
         readonly HashSet<string> reported = new HashSet<string>();
         Icon trayIcon;
         double hideUntil;
+        SettingsForm settingsForm;
+
+        /// <summary>Raised after any setting or the set of cats on screen changed (keeps the settings window in sync).</summary>
+        public event Action Changed;
+        void NotifyChanged() { var h = Changed; if (h != null) h(); }
 
         public double Unit { get { return S.Scale * Dpi; } }
         public CatLibrary Library { get { return lib; } }
+        public Icon AppIcon { get { return trayIcon; } }
 
         /// <param name="demo">--demo: play every two-cat interaction in turn (for previewing).</param>
         public CatApp(bool demo = false)
@@ -44,6 +54,7 @@ namespace DesktopCat
             trayMenu.Opening += (s, e) => { PopulateMenu(trayMenu, null); e.Cancel = false; };
             trayMenu.Closed += (s, e) => MenuOpen = false;
             tray = new NotifyIcon { Text = "Desktop Cats - right-click for settings", ContextMenuStrip = trayMenu, Icon = SystemIcons.Application };
+            tray.BalloonTipClicked += (s, e) => ShowSettings();
             tray.MouseDoubleClick += (s, e) =>
             {
                 if (e.Button != MouseButtons.Left) return;
@@ -93,6 +104,23 @@ namespace DesktopCat
             reloadTimer.Start();
 
             if (demo) StartDemo();
+            if (ClimbTest)
+            {
+                var ct = new Timer { Interval = 1000 };
+                ct.Tick += (s, e) =>
+                {
+                    foreach (var f in cats.Values)
+                        if (f.Cat.Current is SitStep || f.Cat.Current is SleepStep) f.Cat.DevClimb();
+                };
+                ct.Start();
+            }
+            if (SettingsShotDir != null)
+            {
+                ShowSettings();
+                var t = new Timer { Interval = 1500 };
+                t.Tick += (s, e) => { t.Stop(); settingsForm.SaveShots(SettingsShotDir); Exit(); };
+                t.Start();
+            }
         }
 
         /// <summary>Two cats that can interact if there are any, otherwise the first one.</summary>
@@ -173,6 +201,47 @@ namespace DesktopCat
             S.Cats = lib.Kinds.Where(k => cats.ContainsKey(k.Key)).Select(k => k.Name).ToList();
             S.Save();
             UpdateTrayIcon();
+            NotifyChanged();
+        }
+
+        // ---- used by the settings window ----
+        public IList<CatKind> Kinds { get { return lib.Kinds; } }
+        public int CatsOut { get { return cats.Count; } }
+        public bool IsOut(CatKind k) { return cats.ContainsKey(k.Key); }
+
+        /// <summary>Puts a cat on screen or takes it away (at least one always stays).</summary>
+        public void SetCatOut(CatKind k, bool on)
+        {
+            if (on) AddCat(k, true); else RemoveCat(k.Key);
+        }
+
+        public void SetEnergy(int idx)
+        {
+            S.ActivityIndex = idx;
+            S.Save();
+            NotifyChanged();
+        }
+
+        /// <summary>Saves the settings after a toggle or mix changed in the settings window.</summary>
+        public void SettingsEdited()
+        {
+            S.Save();
+            NotifyChanged();
+        }
+
+        public void ShowSettings()
+        {
+            if (settingsForm == null || settingsForm.IsDisposed)
+            {
+                settingsForm = new SettingsForm(this);
+                settingsForm.FormClosed += (s, e) => settingsForm = null;
+                settingsForm.Show();
+            }
+            else
+            {
+                if (settingsForm.WindowState == FormWindowState.Minimized) settingsForm.WindowState = FormWindowState.Normal;
+                settingsForm.Activate();
+            }
         }
 
         void UpdateTrayIcon()
@@ -236,7 +305,7 @@ namespace DesktopCat
             tray.ShowBalloonTip(6000, "Desktop Cats", text, icon);
         }
 
-        void OpenFolder()
+        public void OpenFolder()
         {
             try { Directory.CreateDirectory(lib.Folder); Process.Start("explorer.exe", "\"" + lib.Folder + "\""); }
             catch (Exception e) { Balloon("Couldn't open the cats folder: " + e.Message, ToolTipIcon.Error); }
@@ -264,6 +333,7 @@ namespace DesktopCat
             string titleText = target != null ? target.Kind.Name : cats.Count > 1 ? "Desktop Cats" : "Desktop Cat";
             m.Items.Add(new ToolStripLabel(titleText) { Font = new Font(m.Font, FontStyle.Bold), ForeColor = Color.FromArgb(120, 90, 150) });
             m.Items.Add(new ToolStripSeparator());
+            m.Items.Add(new ToolStripMenuItem("Settings…", null, (s, e) => Later(ShowSettings)) { Font = new Font(m.Font, FontStyle.Bold) });
 
             var acts = new ToolStripMenuItem(many ? "Ask the cats to…" : "Ask " + (target != null ? target.Kind.Name : "the cat") + " to…");
             Action<string, Action<Cat>> act = (text, a) =>
@@ -340,7 +410,7 @@ namespace DesktopCat
             for (int i = 0; i < Settings.ActivityNames.Length; i++)
             {
                 int idx = i;
-                energy.DropDownItems.Add(new ToolStripMenuItem(Settings.ActivityNames[i], null, (s, e) => { S.ActivityIndex = idx; S.Save(); }) { Checked = idx == S.ActivityIndex });
+                energy.DropDownItems.Add(new ToolStripMenuItem(Settings.ActivityNames[i], null, (s, e) => SetEnergy(idx)) { Checked = idx == S.ActivityIndex });
             }
             m.Items.Add(energy);
             m.Items.Add(new ToolStripSeparator());
@@ -350,7 +420,7 @@ namespace DesktopCat
             m.Items.Add(Toggle("Speech bubbles && hearts", S.ShowBubbles, v => S.ShowBubbles = v));
             m.Items.Add(Toggle("Hide during fullscreen apps", S.HideInFullscreen, v => S.HideInFullscreen = v));
             var startup = new ToolStripMenuItem("Start with Windows") { Checked = Settings.StartWithWindows };
-            startup.Click += (s, e) => Settings.StartWithWindows = !Settings.StartWithWindows;
+            startup.Click += (s, e) => { Settings.StartWithWindows = !Settings.StartWithWindows; NotifyChanged(); };
             m.Items.Add(startup);
             m.Items.Add(new ToolStripSeparator());
 
@@ -365,11 +435,12 @@ namespace DesktopCat
         ToolStripMenuItem Toggle(string text, bool value, Action<bool> set)
         {
             var it = new ToolStripMenuItem(text) { Checked = value };
-            it.Click += (s, e) => { set(!value); S.Save(); };
+            it.Click += (s, e) => { set(!value); S.Save(); NotifyChanged(); };
             return it;
         }
 
-        void ShowNow() { hideUntil = 0; }
+        public void ShowNow() { hideUntil = 0; }
+        public void HideForAWhile() { hideUntil = Now + 15 * 60; }
 
         /// <summary>Runs an action after the current menu click has finished (a cat's own menu may close its window).</summary>
         static void Later(Action a)
@@ -379,10 +450,12 @@ namespace DesktopCat
             t.Start();
         }
 
-        void SetSize(int idx)
+        public void SetSize(int idx)
         {
+            if (idx == S.SizeIndex) return;
             S.SizeIndex = idx;
             S.Save();
+            NotifyChanged();
             foreach (var f in cats.Values) if (f.Cat.Duo != null) f.Cat.Duo.Cancel(null);
             lib.Build(Unit);
             foreach (var f in cats.Values) f.Rebuild();
@@ -391,6 +464,7 @@ namespace DesktopCat
         void Exit()
         {
             tray.Visible = false;
+            if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.Close();
             if (watcher != null) watcher.EnableRaisingEvents = false;
             reloadTimer.Stop();
             foreach (var f in cats.Values.ToList()) { f.Close(); f.Dispose(); }

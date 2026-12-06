@@ -46,8 +46,9 @@ Which cat is on which side (matched by colour against the cats' own sheets), whe
 - **Scratch** the edges of the screen and the sides of windows that reach down to the taskbar.
 - **Eat** from a little bowl now and then, or when you pick *Feed the cats*.
 - **Chase your cursor:** move the mouse quickly near a cat and it runs over, crouches, wiggles its butt and pounces.
-- **Climb windows:** a cat jumps onto the top edge of an open window, or climbs up the side of one that reaches the taskbar. It rides along if you move the window, and falls off if the window closes, minimizes or gets covered.
-- Walk across monitors. A cat drops down if the next screen's taskbar is lower.
+- **Climb windows:** a cat jumps onto the top edge of an open window, climbs up one of its sides (outside the window or in front of it, along its inner border), or leaps at a side that ends above the taskbar, grabs on and climbs the rest. It works from the taskbar and from the top of another window. Up top it rides along if you move the window, and falls off if the window closes, minimizes or gets covered.
+  Maximized windows have no top edge to sit on. With nothing else to climb, a cat climbs partway up a screen edge or window side, clings there for a moment, then climbs back down or kicks off and drops.
+- Walk across monitors. A cat drops down if the next screen's taskbar is lower, and **climbs back up** the edge between the screens later (sooner if the other cats or your cursor are up there).
 - Get sleepier the longer they're active, and especially when you've been away from the mouse.
 - **Two cats with an interaction sheet interact** every so often: greeting (nose touch), grooming each other, playing, chasing each other, stare-offs and play-fights.
   These chain naturally: a greeting can turn into grooming, and a stare-off can escalate into a play-fight that ends in a chase or with both cats walking off in a huff.
@@ -66,6 +67,16 @@ Which cat is on which side (matched by colour against the cats' own sheets), whe
 | Right-click the tray icon | the same menu. Commands go to all cats |
 | Click or drag a cat in the middle of an interaction | breaks it up |
 | Double-click the tray icon | the cats come to your cursor |
+
+## Settings window
+Right-click the tray icon (or a cat) → **Settings…**. Changes apply right away.
+- **Activities:** a slider per activity (walking, zoomies, sitting, napping, stretching, playing, hopping, climbing, hunting the cursor, coming to see you, scratching, snacking, time with other cats) setting how often the cats choose it.
+  The shares always add up to 100%: drag *Napping* to 80% and the other sliders shrink in proportion to share the remaining 20%. Cats still follow their moods on top of this, e.g. a tired cat naps more.
+- **Interactions:** the same for the two-cat interactions (chasing, playing, play-fighting, saying hello, grooming, stare-offs).
+  How often cats get together at all is *Time with other cats* on the Activities tab.
+- **Cats & app:** cats on screen, open cats folder, size, energy level, the on/off options, start with Windows, hide for 15 minutes.
+
+**Each cat has its own mix:** pick the cat at the top of the Activities or Interactions tab. *Use for all cats* copies the shown mix to every cat, and to cats you add later. Each tab of sliders also has *Reset to defaults*. Mixes are saved with the other settings.
 
 ## Settings (right-click menu)
 - *Ask the cat to…*: come here, chase, sit, nap, play, stretch, scratch, zoomies. With a partner it has a sheet with: say hello, groom, play, chase, stare-off, play-fight.
@@ -93,6 +104,9 @@ Everything in `assets/defaults/` is embedded and written to the cats folder on f
 Developer aids:
 - `DesktopCat.exe --report <file>` writes how every sheet in the cats folder was read: grid, frames per row, and for interaction sheets who is where, poses and chase direction.
 - `--demo` cycles through every interaction plus eating and scratching.
+- `--climbtest` makes idle cats keep climbing: back up to higher monitors, onto windows, up walls (or walk off to a lower screen to have something to climb back from).
+- `--settings-shot <folder>` saves pictures of the settings window (its own pixels), then exits.
+- `--report` also lists the open windows (class name and position only) and why cats can or can't use each one.
 - `--snapshot <folder>` saves the cat windows' own pixels (not the screen) as PNGs, plus a log of what each cat does.
 
 ## Layout
