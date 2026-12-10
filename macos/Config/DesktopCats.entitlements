@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Required for the Mac App Store; the direct-download build uses it too, so both behave the same. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- Read sprite sheets the user picks with "Add Cats…" or drops onto the settings window. -->
+	<key>com.apple.security.files.user-selected.read-only</key>
+	<true/>
+	<!-- Read the Dock's settings (icon size, pinned apps) to work out how wide the Dock is, so the cats
+	     know where its ends are. Read-only, this one file; nothing is changed or sent anywhere. -->
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+	<array>
+		<string>/Library/Preferences/com.apple.dock.plist</string>
+	</array>
+</dict>
+</plist>

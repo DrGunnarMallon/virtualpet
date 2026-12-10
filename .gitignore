@@ -23,3 +23,17 @@ __pycache__/
 Thumbs.db
 desktop.ini
 $RECYCLE.BIN/
+
+
+
+# Build output (recreate with ./build.sh)
+macos/build/
+macos/dist/
+macos/*.xcarchive
+
+# Xcode per-user state
+macos/xcuserdata/
+macos/*.xcuserstate
+
+macos/.DS_Store
+macos/.gitignore
